@@ -12,6 +12,7 @@ pub(crate) fn convert(svg: &str) -> Result<Conversion> {
     let options = Options::default();
     let resolvers = usvg::Resolvers::default();
     let tree = Tree::from_str(svg, &options, &resolvers)?;
+    println!("{:#?}", tree);
 
     let size = tree.size();
 

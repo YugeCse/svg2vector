@@ -11,4 +11,5 @@ path = "src/lib.rs"
 
 [dependencies]
 usvg = "0.51"
+i_overlay = "9.5.0"
 tiny-skia-path = "0.12"
