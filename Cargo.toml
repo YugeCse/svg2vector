@@ -1,0 +1,14 @@
+[package]
+name = "svg2vector"
+version = "0.1.0"
+edition = "2021"
+description = "Convert SVG into Android VectorDrawable XML"
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "svg2vector"
+path = "src/lib.rs"
+
+[dependencies]
+usvg = "0.51"
+tiny-skia-path = "0.11"
