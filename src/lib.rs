@@ -441,13 +441,12 @@ mod tests {
         </linearGradient>
     </defs>
 
-    <path d="M10 50 L90 50"
-          fill="none"
-          stroke="url(#gradient)"
-          stroke-width="10"
-          stroke-dasharray="10 5"
-          stroke-dashoffset="3"
-          stroke-linecap="round"/>
+    <path d="M10 80 L50 20 L90 80"
+      fill="none"
+      stroke="url(#gradient)"
+      stroke-width="10"
+      stroke-linejoin="miter"
+stroke-miterlimit="10"/>
 </svg>
     "##;
         let result = convert_svg(svg);

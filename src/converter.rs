@@ -365,15 +365,49 @@ impl State {
     ) {
         let transform = path.abs_transform();
 
-        // 将 Stroke 展开为封闭轮廓。
+        // 根据 Path Transform 计算路径处理精度。
+        let resolution_scale = usvg::tiny_skia_path::PathStroker::compute_resolution_scale(
+            &transform
+        );
+
+        // 1. 先处理虚线。
+        let dashed_path = if let Some(dash_array) = stroke.dasharray() {
+            let Some(dash) = usvg::tiny_skia_path::StrokeDash::new(
+                dash_array.to_vec(),
+                stroke.dashoffset()
+            ) else {
+                self.warnings.push(
+                    format!(
+                        "Path '{}' has an invalid gradient stroke dash configuration.",
+                        path.id()
+                    )
+                );
+                return;
+            };
+
+            let Some(dashed) = path.data().dash(&dash, resolution_scale) else {
+                self.warnings.push(format!("Path '{}' gradient stroke dashing failed.", path.id()));
+                return;
+            };
+
+            Some(dashed)
+        } else {
+            None
+        };
+
+        // 没有 dasharray 时使用原始 Path；
+        // 有 dasharray 时使用切分后的 Path。
+        let source_path = dashed_path.as_ref().unwrap_or(path.data());
+
+        // 2. 将 Stroke 展开为封闭轮廓。
         let skia_stroke = stroke.to_tiny_skia();
 
-        let Some(outline) = path.data().stroke(&skia_stroke, 0.1) else {
+        let Some(outline) = source_path.stroke(&skia_stroke, resolution_scale) else {
             self.warnings.push(format!("Path '{}' gradient stroke expansion failed.", path.id()));
             return;
         };
 
-        // 转换轮廓 Path。
+        // 3. 转换轮廓 Path。
         let data = to_android_path_data(&outline, transform);
 
         if data.is_empty() {
@@ -391,9 +425,10 @@ impl State {
 
         let mut children = String::new();
 
-        // 复用现有 Gradient 导出逻辑。
+        // 4. 复用现有 Gradient 导出逻辑。
         self.write_linear_gradient(&mut children, gradient, transform);
 
+        // 5. 输出展开后的轮廓。
         output.push_str("<path");
         output.push_str(&attrs);
         output.push('>');
