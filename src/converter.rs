@@ -31,7 +31,7 @@ pub(crate) fn convert(svg: &str) -> Result<Conversion> {
 
     state.xml.push_str(
         &format!(
-            r#"<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="{}dp" android:height="{}dp" android:viewportWidth="{}" android:viewportHeight="{}">"#,
+            r#"<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="{}dp" android:height="{}dp" android:viewportWidth="{}" android:viewportHeight="{}">"#,
             fmt_num(size.width()),
             fmt_num(size.height()),
             fmt_num(size.width()),
@@ -55,7 +55,6 @@ struct State {
 }
 
 impl State {
-    /// 递归遍历 Group，并累计父级透明度。
     fn visit_group(&mut self, group: &usvg::Group, parent_opacity: f32) {
         let group_opacity = group.opacity().get();
         let opacity = parent_opacity * group_opacity;
@@ -131,28 +130,31 @@ impl State {
             return;
         }
 
-        self.xml.push_str("<path");
+        let mut attrs = format!(r#" android:pathData="{}""#, data);
+
+        let mut children = String::new();
 
         // Fill
         if let Some(fill) = path.fill() {
+            let fill_alpha = fill.opacity().get() * group_opacity;
+
             match fill.paint() {
                 Paint::Color(color) => {
-                    self.xml.push_str(
+                    attrs.push_str(
                         &format!(r#" android:fillColor="{}""#, crate::paint::color_hex(*color))
                     );
 
-                    let alpha = fill.opacity().get() * group_opacity;
+                    if let Some(alpha) = alpha_attr("fillAlpha", fill_alpha) {
+                        attrs.push_str(&alpha);
+                    }
+                }
 
-                    if let Some(attr) = alpha_attr("fillAlpha", alpha) {
-                        self.xml.push_str(&attr);
+                Paint::LinearGradient(gradient) => {
+                    if let Some(alpha) = alpha_attr("fillAlpha", fill_alpha) {
+                        attrs.push_str(&alpha);
                     }
 
-                    match fill.rule() {
-                        usvg::FillRule::EvenOdd => {
-                            self.xml.push_str(r#" android:fillType="evenOdd""#);
-                        }
-                        usvg::FillRule::NonZero => {}
-                    }
+                    self.write_linear_gradient(&mut children, gradient.as_ref(), transform);
                 }
 
                 paint => {
@@ -165,26 +167,33 @@ impl State {
                     );
                 }
             }
+
+            match fill.rule() {
+                usvg::FillRule::EvenOdd => {
+                    attrs.push_str(r#" android:fillType="evenOdd""#);
+                }
+                usvg::FillRule::NonZero => {}
+            }
         } else {
-            self.xml.push_str(r##" android:fillColor="#00000000""##);
+            attrs.push_str(r##" android:fillColor="#00000000""##);
         }
 
         // Stroke
         if let Some(stroke) = path.stroke() {
             if let Some(color) = solid_color(stroke.paint()) {
-                self.xml.push_str(&format!(r#" android:strokeColor="{color}""#));
+                attrs.push_str(&format!(r#" android:strokeColor="{color}""#));
 
                 let alpha = stroke.opacity().get() * group_opacity;
 
                 if let Some(attr) = alpha_attr("strokeAlpha", alpha) {
-                    self.xml.push_str(&attr);
+                    attrs.push_str(&attr);
                 }
 
-                self.xml.push_str(
+                attrs.push_str(
                     &format!(r#" android:strokeWidth="{}""#, fmt_num(stroke.width().get()))
                 );
 
-                self.xml.push_str(
+                attrs.push_str(
                     &format!(r#" android:strokeLineCap="{}""#, match stroke.linecap() {
                         usvg::LineCap::Butt => "butt",
                         usvg::LineCap::Round => "round",
@@ -192,7 +201,7 @@ impl State {
                     })
                 );
 
-                self.xml.push_str(
+                attrs.push_str(
                     &format!(r#" android:strokeLineJoin="{}""#, match stroke.linejoin() {
                         usvg::LineJoin::Miter | usvg::LineJoin::MiterClip => "miter",
                         usvg::LineJoin::Round => "round",
@@ -200,7 +209,7 @@ impl State {
                     })
                 );
 
-                self.xml.push_str(
+                attrs.push_str(
                     &format!(
                         r#" android:strokeMiterLimit="{}""#,
                         fmt_num(stroke.miterlimit().get())
@@ -208,7 +217,7 @@ impl State {
                 );
 
                 if let Some(dash) = stroke.dasharray() {
-                    self.xml.push_str(
+                    attrs.push_str(
                         &format!(
                             r#" android:strokeDashArray="{}""#,
                             dash
@@ -219,7 +228,7 @@ impl State {
                         )
                     );
 
-                    self.xml.push_str(
+                    attrs.push_str(
                         &format!(r#" android:strokeDashOffset="{}""#, fmt_num(stroke.dashoffset()))
                     );
                 }
@@ -230,6 +239,80 @@ impl State {
             }
         }
 
-        self.xml.push_str(&format!(r#" android:pathData="{}"/>"#, data));
+        self.xml.push_str("<path");
+        self.xml.push_str(&attrs);
+
+        if children.is_empty() {
+            self.xml.push_str("/>");
+        } else {
+            self.xml.push('>');
+            self.xml.push_str(&children);
+            self.xml.push_str("</path>");
+        }
+    }
+
+    /// 输出 Android VectorDrawable Linear Gradient。
+    fn write_linear_gradient(
+        &mut self,
+        output: &mut String,
+        gradient: &usvg::LinearGradient,
+        path_transform: usvg::Transform
+    ) {
+        // Gradient 坐标先应用 gradientTransform，
+        // 再应用 Path 的绝对变换。
+        let gradient_transform = gradient.transform();
+
+        let mut start = usvg::tiny_skia_path::Point::from_xy(gradient.x1(), gradient.y1());
+
+        let mut end = usvg::tiny_skia_path::Point::from_xy(gradient.x2(), gradient.y2());
+
+        gradient_transform.map_point(&mut start);
+        gradient_transform.map_point(&mut end);
+
+        path_transform.map_point(&mut start);
+        path_transform.map_point(&mut end);
+
+        output.push_str(r#"<aapt:attr name="android:fillColor"><gradient android:type="linear""#);
+
+        output.push_str(
+            &format!(
+                r#" android:startX="{}" android:startY="{}" android:endX="{}" android:endY="{}""#,
+                fmt_num(start.x),
+                fmt_num(start.y),
+                fmt_num(end.x),
+                fmt_num(end.y)
+            )
+        );
+
+        let tile_mode = match gradient.spread_method() {
+            usvg::SpreadMethod::Pad => "clamp",
+            usvg::SpreadMethod::Reflect => "mirror",
+            usvg::SpreadMethod::Repeat => "repeat",
+        };
+
+        output.push_str(&format!(r#" android:tileMode="{}">"#, tile_mode));
+
+        for stop in gradient.stops() {
+            let color = stop.color();
+            let alpha = (stop.opacity().get() * 255.0).round() as u8;
+
+            let color_argb = format!(
+                "#{:02X}{:02X}{:02X}{:02X}",
+                alpha,
+                color.red,
+                color.green,
+                color.blue
+            );
+
+            output.push_str(
+                &format!(
+                    r#"<item android:offset="{}" android:color="{}"/>"#,
+                    fmt_num(stop.offset().get()),
+                    color_argb
+                )
+            );
+        }
+
+        output.push_str("</gradient></aapt:attr>");
     }
 }

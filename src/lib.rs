@@ -251,4 +251,178 @@ mod tests {
 
         assert_contains(&result.xml, r##"android:strokeAlpha="0.25""##);
     }
+
+    // 11. 基础 Linear Gradient
+    #[test]
+    fn linear_gradient_basic() {
+        let svg =
+            r##"
+            <svg xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                <defs>
+                    <linearGradient id="gradient"
+                        x1="0" y1="0"
+                        x2="100" y2="0"
+                        gradientUnits="userSpaceOnUse">
+                        <stop offset="0" stop-color="#FF0000"/>
+                        <stop offset="1" stop-color="#0000FF"/>
+                    </linearGradient>
+                </defs>
+
+                <path
+                    fill="url(#gradient)"
+                    d="M0 0 H100 V100 H0 Z"
+                />
+            </svg>
+        "##;
+
+        let result = convert_svg(svg);
+
+        assert_contains(&result.xml, r#"android:type="linear""#);
+        assert_contains(&result.xml, r#"android:startX="0""#);
+        assert_contains(&result.xml, r#"android:endX="100""#);
+        assert_contains(&result.xml, "#FFFF0000");
+        assert_contains(&result.xml, "#FF0000FF");
+    }
+
+    // 12. 多个 Gradient Stops
+    #[test]
+    fn linear_gradient_multiple_stops() {
+        let svg =
+            r##"
+            <svg xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                <defs>
+                    <linearGradient id="gradient"
+                        x1="0" y1="0"
+                        x2="100" y2="0"
+                        gradientUnits="userSpaceOnUse">
+                        <stop offset="0" stop-color="#FF0000"/>
+                        <stop offset="0.5" stop-color="#00FF00"/>
+                        <stop offset="1" stop-color="#0000FF"/>
+                    </linearGradient>
+                </defs>
+
+                <path
+                    fill="url(#gradient)"
+                    d="M0 0 H100 V100 H0 Z"
+                />
+            </svg>
+        "##;
+
+        let result = convert_svg(svg);
+
+        assert_eq!(result.xml.matches("<item ").count(), 3);
+
+        assert_contains(&result.xml, r#"android:offset="0""#);
+        assert_contains(&result.xml, r#"android:offset="0.5""#);
+        assert_contains(&result.xml, r#"android:offset="1""#);
+
+        assert_contains(&result.xml, "#FFFF0000");
+        assert_contains(&result.xml, "#FF00FF00");
+        assert_contains(&result.xml, "#FF0000FF");
+    }
+
+    // 13. Gradient Stop opacity
+    #[test]
+    fn linear_gradient_stop_opacity() {
+        let svg =
+            r##"
+            <svg xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                <defs>
+                    <linearGradient id="gradient"
+                        x1="0" y1="0"
+                        x2="100" y2="0"
+                        gradientUnits="userSpaceOnUse">
+                        <stop offset="0"
+                              stop-color="#FF0000"
+                              stop-opacity="0.5"/>
+                        <stop offset="1"
+                              stop-color="#0000FF"/>
+                    </linearGradient>
+                </defs>
+
+                <path
+                    fill="url(#gradient)"
+                    d="M0 0 H100 V100 H0 Z"
+                />
+            </svg>
+        "##;
+
+        let result = convert_svg(svg);
+
+        assert_contains(&result.xml, "#80FF0000");
+        assert_contains(&result.xml, "#FF0000FF");
+    }
+
+    // 14. Gradient 坐标
+    #[test]
+    fn linear_gradient_coordinates() {
+        let svg =
+            r##"
+            <svg xmlns="http://www.w3.org/2000/svg"
+                 width="200" height="100">
+                <defs>
+                    <linearGradient id="gradient"
+                        x1="10" y1="20"
+                        x2="150" y2="80"
+                        gradientUnits="userSpaceOnUse">
+                        <stop offset="0" stop-color="#FF0000"/>
+                        <stop offset="1" stop-color="#0000FF"/>
+                    </linearGradient>
+                </defs>
+
+                <path
+                    fill="url(#gradient)"
+                    d="M0 0 H200 V100 H0 Z"
+                />
+            </svg>
+        "##;
+
+        let result = convert_svg(svg);
+
+        assert_contains(&result.xml, r#"android:startX="10""#);
+        assert_contains(&result.xml, r#"android:startY="20""#);
+        assert_contains(&result.xml, r#"android:endX="150""#);
+        assert_contains(&result.xml, r#"android:endY="80""#);
+    }
+
+    // 15. Gradient Transform + Path Transform
+    #[test]
+    fn linear_gradient_transform() {
+        let svg =
+            r##"
+            <svg xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                <defs>
+                    <linearGradient id="gradient"
+                        x1="1" y1="2"
+                        x2="3" y2="4"
+                        gradientUnits="userSpaceOnUse"
+                        gradientTransform="translate(10 20)">
+                        <stop offset="0" stop-color="#FF0000"/>
+                        <stop offset="1" stop-color="#0000FF"/>
+                    </linearGradient>
+                </defs>
+
+                <path
+                    transform="translate(5 7)"
+                    fill="url(#gradient)"
+                    d="M0 0 H100 V100 H0 Z"
+                />
+            </svg>
+        "##;
+
+        let result = convert_svg(svg);
+
+        // GradientTransform: +10, +20
+        // PathTransform: +5, +7
+        // 最终坐标: +15, +27
+
+        assert_contains(&result.xml, r#"android:startX="16""#);
+        assert_contains(&result.xml, r#"android:startY="29""#);
+        assert_contains(&result.xml, r#"android:endX="18""#);
+        assert_contains(&result.xml, r#"android:endY="31""#);
+    }
 }
