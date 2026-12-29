@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod tests {
     use crate::{ Conversion, convert };
-    use crate::clipper::{ flatten_path, intersect_paths, intersection };
+    use crate::clipper::{ collect_clip_contours, flatten_path, intersect_paths, intersection };
 
     fn convert_svg(svg: &str) -> Conversion {
         convert(svg).expect("SVG conversion should succeed")
@@ -638,5 +638,108 @@ mod tests {
             assert_eq!(shape.len(), 1);
             assert_eq!(shape[0].len(), 4);
         }
+    }
+
+    #[test]
+    fn test_flatten_path_with_transform() {
+        use tiny_skia_path::{ PathBuilder, Transform };
+
+        let mut builder = PathBuilder::new();
+        builder.move_to(0.0, 0.0);
+        builder.line_to(100.0, 0.0);
+        builder.line_to(100.0, 100.0);
+        builder.line_to(0.0, 100.0);
+        builder.close();
+
+        let path = builder.finish().unwrap();
+
+        let transform = Transform::from_translate(20.0, 30.0);
+
+        let contours = crate::clipper::flatten_path_with_transform(&path, transform, 0.25);
+
+        assert_eq!(contours.len(), 1);
+
+        let contour = &contours[0];
+
+        let min_x = contour
+            .iter()
+            .map(|p| p[0])
+            .fold(f32::INFINITY, f32::min);
+        let max_x = contour
+            .iter()
+            .map(|p| p[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        let min_y = contour
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::INFINITY, f32::min);
+        let max_y = contour
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::NEG_INFINITY, f32::max);
+
+        assert!((min_x - 20.0).abs() < 0.001);
+        assert!((max_x - 120.0).abs() < 0.001);
+        assert!((min_y - 30.0).abs() < 0.001);
+        assert!((max_y - 130.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn test_collect_clip_contours_with_nested_transforms() {
+        use usvg::{ Options, Tree };
+
+        let svg =
+            r#"
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+    <defs>
+        <clipPath id="clip">
+            <rect
+                transform="translate(20, 15)"
+                x="0"
+                y="0"
+                width="30"
+                height="20"/>
+        </clipPath>
+    </defs>
+    <g clip-path="url(#clip)">
+        <rect width="100" height="100"/>
+    </g>
+</svg>
+    "#;
+        println!("SVG input:\n{svg}");
+        let options = Options::default();
+        let resolvers = usvg::Resolvers::default();
+        let tree = Tree::from_str(svg, &options, &resolvers).unwrap();
+        println!("clip_paths count: {}", tree.clip_paths().len());
+        println!("root children count: {}", tree.root().children().len());
+        println!("root tree:\n{:#?}", tree.root());
+        let clip = tree.clip_paths().first().expect("clipPath not found");
+
+        let contours = collect_clip_contours(clip, tiny_skia_path::Transform::identity(), 0.25);
+
+        assert_eq!(contours.len(), 1);
+
+        let contour = &contours[0];
+
+        let min_x = contour
+            .iter()
+            .map(|p| p[0])
+            .fold(f32::INFINITY, f32::min);
+        let min_y = contour
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::INFINITY, f32::min);
+        let max_x = contour
+            .iter()
+            .map(|p| p[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        let max_y = contour
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!((min_x - 20.0).abs() < 0.01);
+        assert!((min_y - 15.0).abs() < 0.01);
+        assert!((max_x - 50.0).abs() < 0.01);
+        assert!((max_y - 35.0).abs() < 0.01);
     }
 }

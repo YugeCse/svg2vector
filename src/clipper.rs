@@ -92,6 +92,41 @@ pub fn flatten_path_with_tolerance(path: &Path, tolerance: f32) -> Contours {
     contours
 }
 
+/// 将 Path 应用 Transform 后，再转换为轮廓。
+///
+/// 返回的轮廓坐标已经处于变换后的坐标系。
+pub fn flatten_path_with_transform(
+    path: &Path,
+    transform: tiny_skia_path::Transform,
+    tolerance: f32
+) -> Contours {
+    let Some(transformed_path) = path.clone().transform(transform) else {
+        return Vec::new();
+    };
+
+    flatten_path_with_tolerance(&transformed_path, tolerance)
+}
+
+/// 在同一个目标坐标系中计算两个 Path 的交集。
+///
+/// subject_transform 和 clip_transform 必须分别将两个 Path
+/// 转换到同一个坐标系。
+pub fn intersect_paths_with_transforms(
+    subject: &Path,
+    subject_transform: tiny_skia_path::Transform,
+    clip: &Path,
+    clip_transform: tiny_skia_path::Transform,
+    fill_rule: FillRule
+) -> Option<Path> {
+    let subject = flatten_path_with_transform(subject, subject_transform, DEFAULT_TOLERANCE);
+
+    let clip = flatten_path_with_transform(clip, clip_transform, DEFAULT_TOLERANCE);
+
+    let result = intersection(&subject, &clip, fill_rule);
+
+    build_path(&result)
+}
+
 /// 添加有效且不重复的点。
 fn push_point(contour: &mut Contour, point: Point) {
     if !point.x.is_finite() || !point.y.is_finite() {
@@ -289,4 +324,51 @@ pub(crate) fn intersect_paths(subject: &Path, clip: &Path, fill_rule: FillRule) 
     let result = intersection(&subject_contours, &clip_contours, fill_rule);
 
     build_path(&result)
+}
+
+pub fn collect_clip_contours(
+    clip: &usvg::ClipPath,
+    parent_transform: tiny_skia_path::Transform,
+    tolerance: f32
+) -> Contours {
+    let transform = parent_transform.pre_concat(clip.transform());
+
+    let mut contours = Vec::new();
+
+    collect_group_contours(clip.root(), transform, tolerance, &mut contours);
+
+    contours
+}
+
+pub fn collect_group_contours(
+    group: &usvg::Group,
+    parent_transform: tiny_skia_path::Transform,
+    tolerance: f32,
+    output: &mut Contours
+) {
+    let transform = parent_transform.pre_concat(group.transform());
+
+    for child in group.children() {
+        match child {
+            usvg::Node::Path(path) => {
+                if !path.is_visible() {
+                    continue;
+                }
+
+                let flattened = flatten_path_with_transform(path.data(), transform, tolerance);
+
+                output.extend(flattened);
+            }
+
+            usvg::Node::Group(child_group) => {
+                collect_group_contours(child_group, transform, tolerance, output);
+            }
+
+            usvg::Node::Text(text) => {
+                collect_group_contours(text.flattened(), transform, tolerance, output);
+            }
+
+            _ => {}
+        }
+    }
 }
