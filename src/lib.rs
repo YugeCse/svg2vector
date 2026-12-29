@@ -425,4 +425,41 @@ mod tests {
         assert_contains(&result.xml, r#"android:endX="18""#);
         assert_contains(&result.xml, r#"android:endY="31""#);
     }
+
+    #[test]
+    fn test_output() {
+        let svg =
+            r##"
+        <svg xmlns="http://www.w3.org/2000/svg"
+            width="100"
+            height="100"
+            viewBox="0 0 100 100">
+
+            <defs>
+                <linearGradient
+                    id="gradient"
+                    x1="0%"
+                    y1="50%"
+                    x2="100%"
+                    y2="50%"
+                    gradientTransform="rotate(45)"
+                    gradientUnits="objectBoundingBox">
+
+                    <stop offset="0%" stop-color="#FF0000"/>
+                    <stop offset="50%" stop-color="#00FF00"/>
+                    <stop offset="100%" stop-color="#0000FF"/>
+                </linearGradient>
+            </defs>
+
+            <rect
+                x="0"
+                y="0"
+                width="100"
+                height="50"
+                fill="url(#gradient)" />
+        </svg>"##;
+        let result = convert_svg(svg);
+        let output = result.xml;
+        println!("\n\n{output}")
+    }
 }
