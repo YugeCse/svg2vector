@@ -1,14 +1,7 @@
-use usvg::{Paint, Color};
+use usvg::{ Color };
 
 pub(crate) fn color_hex(color: Color) -> String {
     format!("#{:02X}{:02X}{:02X}", color.red, color.green, color.blue)
-}
-
-pub(crate) fn solid_color(paint: &Paint) -> Option<String> {
-    match paint {
-        Paint::Color(color) => Some(color_hex(*color)),
-        _ => None,
-    }
 }
 
 pub(crate) fn alpha_attr(name: &str, alpha: f32) -> Option<String> {
@@ -27,5 +20,9 @@ pub(crate) fn fmt_num(value: f32) -> String {
     if s.ends_with('.') {
         s.pop();
     }
-    if s == "-0" { "0".to_owned() } else { s }
+    if s == "-0" {
+        "0".to_owned()
+    } else {
+        s
+    }
 }

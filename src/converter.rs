@@ -119,26 +119,21 @@ impl State {
     }
 
     fn visit_path(&mut self, path: &usvg::Path, group_opacity: f32) {
-        println!(
-            "Path id={}, visible={}, fill={}, stroke={}",
-            path.id(),
-            path.is_visible(),
-            path.fill().is_some(),
-            path.stroke().is_some()
-        );
         if !path.is_visible() {
             return;
         }
 
         let transform = path.abs_transform();
-        let data = to_android_path_data(path, transform);
+        let data = to_android_path_data(path.data(), transform);
 
         if data.is_empty() {
             return;
         }
 
-        let mut attrs = format!(r#" android:pathData="{}""#, data);
+        // 暂存 Gradient Stroke，保证最终绘制顺序是 Fill -> Stroke。
+        let mut gradient_stroke_xml = String::new();
 
+        let mut attrs = format!(r#" android:pathData="{}""#, data);
         let mut children = String::new();
 
         // Fill
@@ -187,25 +182,73 @@ impl State {
 
         // Stroke
         if let Some(stroke) = path.stroke() {
-            let alpha = stroke.opacity().get() * group_opacity;
-
             match stroke.paint() {
                 Paint::Color(color) => {
                     attrs.push_str(
                         &format!(r#" android:strokeColor="{}""#, crate::paint::color_hex(*color))
                     );
 
+                    let alpha = stroke.opacity().get() * group_opacity;
+
                     if let Some(attr) = alpha_attr("strokeAlpha", alpha) {
                         attrs.push_str(&attr);
                     }
+
+                    attrs.push_str(
+                        &format!(r#" android:strokeWidth="{}""#, fmt_num(stroke.width().get()))
+                    );
+
+                    attrs.push_str(
+                        &format!(r#" android:strokeLineCap="{}""#, match stroke.linecap() {
+                            usvg::LineCap::Butt => "butt",
+                            usvg::LineCap::Round => "round",
+                            usvg::LineCap::Square => "square",
+                        })
+                    );
+
+                    attrs.push_str(
+                        &format!(r#" android:strokeLineJoin="{}""#, match stroke.linejoin() {
+                            usvg::LineJoin::Miter | usvg::LineJoin::MiterClip => "miter",
+                            usvg::LineJoin::Round => "round",
+                            usvg::LineJoin::Bevel => "bevel",
+                        })
+                    );
+
+                    attrs.push_str(
+                        &format!(
+                            r#" android:strokeMiterLimit="{}""#,
+                            fmt_num(stroke.miterlimit().get())
+                        )
+                    );
+
+                    if let Some(dash) = stroke.dasharray() {
+                        attrs.push_str(
+                            &format!(
+                                r#" android:strokeDashArray="{}""#,
+                                dash
+                                    .iter()
+                                    .map(|v| fmt_num(*v))
+                                    .collect::<Vec<_>>()
+                                    .join(",")
+                            )
+                        );
+
+                        attrs.push_str(
+                            &format!(
+                                r#" android:strokeDashOffset="{}""#,
+                                fmt_num(stroke.dashoffset())
+                            )
+                        );
+                    }
                 }
 
-                Paint::LinearGradient(_) => {
-                    self.warnings.push(
-                        format!(
-                            "Path '{}' uses linear gradient stroke; Android VectorDrawable does not support gradient stroke.",
-                            path.id()
-                        )
+                Paint::LinearGradient(gradient) => {
+                    self.write_gradient_stroke(
+                        &mut gradient_stroke_xml,
+                        path,
+                        stroke,
+                        gradient.as_ref(),
+                        group_opacity
                     );
                 }
 
@@ -219,58 +262,31 @@ impl State {
                     );
                 }
             }
+        }
 
-            // 无论 Paint 类型是否支持，都保留 Stroke 几何属性。
-            attrs.push_str(&format!(r#" android:strokeWidth="{}""#, fmt_num(stroke.width().get())));
+        // 是否需要输出原始 Path。
+        // Gradient Stroke 已经展开成独立的 Fill Path，不需要原始 Path 承担 Stroke。
+        let has_fill = path.fill().is_some();
+        let has_solid_stroke = path
+            .stroke()
+            .is_some_and(|stroke| { matches!(stroke.paint(), Paint::Color(_)) });
 
-            attrs.push_str(
-                &format!(r#" android:strokeLineCap="{}""#, match stroke.linecap() {
-                    usvg::LineCap::Butt => "butt",
-                    usvg::LineCap::Round => "round",
-                    usvg::LineCap::Square => "square",
-                })
-            );
+        // 先输出原始 Path（Fill / 普通纯色 Stroke）。
+        if has_fill || has_solid_stroke {
+            self.xml.push_str("<path");
+            self.xml.push_str(&attrs);
 
-            attrs.push_str(
-                &format!(r#" android:strokeLineJoin="{}""#, match stroke.linejoin() {
-                    usvg::LineJoin::Miter | usvg::LineJoin::MiterClip => "miter",
-                    usvg::LineJoin::Round => "round",
-                    usvg::LineJoin::Bevel => "bevel",
-                })
-            );
-
-            attrs.push_str(
-                &format!(r#" android:strokeMiterLimit="{}""#, fmt_num(stroke.miterlimit().get()))
-            );
-
-            if let Some(dash) = stroke.dasharray() {
-                attrs.push_str(
-                    &format!(
-                        r#" android:strokeDashArray="{}""#,
-                        dash
-                            .iter()
-                            .map(|v| fmt_num(*v))
-                            .collect::<Vec<_>>()
-                            .join(",")
-                    )
-                );
-
-                attrs.push_str(
-                    &format!(r#" android:strokeDashOffset="{}""#, fmt_num(stroke.dashoffset()))
-                );
+            if children.is_empty() {
+                self.xml.push_str("/>");
+            } else {
+                self.xml.push('>');
+                self.xml.push_str(&children);
+                self.xml.push_str("</path>");
             }
         }
 
-        self.xml.push_str("<path");
-        self.xml.push_str(&attrs);
-
-        if children.is_empty() {
-            self.xml.push_str("/>");
-        } else {
-            self.xml.push('>');
-            self.xml.push_str(&children);
-            self.xml.push_str("</path>");
-        }
+        // 再输出 Gradient Stroke 展开的轮廓。
+        self.xml.push_str(&gradient_stroke_xml);
     }
 
     /// 输出 Android VectorDrawable Linear Gradient。
@@ -336,5 +352,52 @@ impl State {
         }
 
         output.push_str("</gradient></aapt:attr>");
+    }
+
+    /// 将 Gradient Stroke 展开为 Fill Path，再应用原始 LinearGradient。
+    fn write_gradient_stroke(
+        &mut self,
+        output: &mut String,
+        path: &usvg::Path,
+        stroke: &usvg::Stroke,
+        gradient: &usvg::LinearGradient,
+        group_opacity: f32
+    ) {
+        let transform = path.abs_transform();
+
+        // 将 Stroke 展开为封闭轮廓。
+        let skia_stroke = stroke.to_tiny_skia();
+
+        let Some(outline) = path.data().stroke(&skia_stroke, 0.1) else {
+            self.warnings.push(format!("Path '{}' gradient stroke expansion failed.", path.id()));
+            return;
+        };
+
+        // 转换轮廓 Path。
+        let data = to_android_path_data(&outline, transform);
+
+        if data.is_empty() {
+            return;
+        }
+
+        let mut attrs = format!(r#" android:pathData="{}""#, data);
+
+        // Stroke opacity × Group opacity。
+        let alpha = stroke.opacity().get() * group_opacity;
+
+        if let Some(attr) = alpha_attr("fillAlpha", alpha) {
+            attrs.push_str(&attr);
+        }
+
+        let mut children = String::new();
+
+        // 复用现有 Gradient 导出逻辑。
+        self.write_linear_gradient(&mut children, gradient, transform);
+
+        output.push_str("<path");
+        output.push_str(&attrs);
+        output.push('>');
+        output.push_str(&children);
+        output.push_str("</path>");
     }
 }
