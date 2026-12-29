@@ -39,3 +39,8 @@ for warning in result.warnings {
 ## Important
 
 The converter intentionally reports unsupported features. It must not silently claim visual parity when an SVG effect cannot be represented by Android VectorDrawable.
+
+## 已知限制
+Android VectorDrawable 本身没有通用的离屏图层合成机制，无法简单地通过 fillAlpha 实现 SVG 的完整 Group Opacity。
+
+先记录为已知限制，继续测试其他 SVG 特性。后续可以考虑使用离屏位图预渲染特定 Group，但这会增加转换器的复杂度，也会损失部分矢量特性。

@@ -431,22 +431,31 @@ mod tests {
         let svg =
             r##"
 <svg xmlns="http://www.w3.org/2000/svg"
-     width="100" height="100" viewBox="0 0 100 100">
+     width="100" height="100"
+     viewBox="0 0 100 100">
+
     <defs>
         <linearGradient id="gradient"
                         gradientUnits="userSpaceOnUse"
-                        x1="10" y1="0" x2="90" y2="0">
+                        x1="10" y1="0"
+                        x2="90" y2="0">
             <stop offset="0%" stop-color="#FF0000"/>
             <stop offset="100%" stop-color="#0000FF"/>
         </linearGradient>
     </defs>
 
-    <path d="M10 80 L50 20 L90 80"
-      fill="none"
-      stroke="url(#gradient)"
-      stroke-width="10"
-      stroke-linejoin="miter"
-stroke-miterlimit="10"/>
+    <g opacity="0.5">
+        <path d="M10 40 L90 40"
+              fill="none"
+              stroke="url(#gradient)"
+              stroke-width="20"/>
+
+        <path d="M10 50 L90 50"
+              fill="none"
+              stroke="url(#gradient)"
+              stroke-width="20"/>
+    </g>
+
 </svg>
     "##;
         let result = convert_svg(svg);
