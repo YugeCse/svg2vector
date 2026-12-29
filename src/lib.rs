@@ -430,34 +430,27 @@ mod tests {
     fn test_output() {
         let svg =
             r##"
-        <svg xmlns="http://www.w3.org/2000/svg"
-            width="100"
-            height="100"
-            viewBox="0 0 100 100">
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="100"
+     height="100"
+     viewBox="0 0 100 100">
 
-            <defs>
-                <linearGradient
-                    id="gradient"
-                    x1="0%"
-                    y1="50%"
-                    x2="100%"
-                    y2="50%"
-                    gradientTransform="rotate(45)"
-                    gradientUnits="objectBoundingBox">
+    <defs>
+       <linearGradient id="gradient"
+                gradientUnits="userSpaceOnUse"
+                x1="10" y1="50"
+                x2="90" y2="50">
+    <stop offset="0%" stop-color="#FF0000"/>
+    <stop offset="100%" stop-color="#0000FF"/>
+</linearGradient>
+    </defs>
 
-                    <stop offset="0%" stop-color="#FF0000"/>
-                    <stop offset="50%" stop-color="#00FF00"/>
-                    <stop offset="100%" stop-color="#0000FF"/>
-                </linearGradient>
-            </defs>
-
-            <rect
-                x="0"
-                y="0"
-                width="100"
-                height="50"
-                fill="url(#gradient)" />
-        </svg>"##;
+    <path d="M10 50 L90 50"
+          fill="none"
+          stroke="url(#gradient)"
+          stroke-width="10"/>
+</svg>
+    "##;
         let result = convert_svg(svg);
         let output = result.xml;
         println!("\n\n{output}")

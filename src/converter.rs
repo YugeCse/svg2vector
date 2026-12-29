@@ -4,7 +4,7 @@ use crate::{
     Conversion,
     Error,
     Result,
-    paint::{ alpha_attr, fmt_num, solid_color },
+    paint::{ alpha_attr, fmt_num },
     path_data::to_android_path_data,
 };
 
@@ -119,6 +119,13 @@ impl State {
     }
 
     fn visit_path(&mut self, path: &usvg::Path, group_opacity: f32) {
+        println!(
+            "Path id={}, visible={}, fill={}, stroke={}",
+            path.id(),
+            path.is_visible(),
+            path.fill().is_some(),
+            path.stroke().is_some()
+        );
         if !path.is_visible() {
             return;
         }
@@ -180,61 +187,76 @@ impl State {
 
         // Stroke
         if let Some(stroke) = path.stroke() {
-            if let Some(color) = solid_color(stroke.paint()) {
-                attrs.push_str(&format!(r#" android:strokeColor="{color}""#));
+            let alpha = stroke.opacity().get() * group_opacity;
 
-                let alpha = stroke.opacity().get() * group_opacity;
+            match stroke.paint() {
+                Paint::Color(color) => {
+                    attrs.push_str(
+                        &format!(r#" android:strokeColor="{}""#, crate::paint::color_hex(*color))
+                    );
 
-                if let Some(attr) = alpha_attr("strokeAlpha", alpha) {
-                    attrs.push_str(&attr);
+                    if let Some(attr) = alpha_attr("strokeAlpha", alpha) {
+                        attrs.push_str(&attr);
+                    }
                 }
 
-                attrs.push_str(
-                    &format!(r#" android:strokeWidth="{}""#, fmt_num(stroke.width().get()))
-                );
+                Paint::LinearGradient(_) => {
+                    self.warnings.push(
+                        format!(
+                            "Path '{}' uses linear gradient stroke; Android VectorDrawable does not support gradient stroke.",
+                            path.id()
+                        )
+                    );
+                }
 
-                attrs.push_str(
-                    &format!(r#" android:strokeLineCap="{}""#, match stroke.linecap() {
-                        usvg::LineCap::Butt => "butt",
-                        usvg::LineCap::Round => "round",
-                        usvg::LineCap::Square => "square",
-                    })
-                );
+                paint => {
+                    self.warnings.push(
+                        format!(
+                            "Path '{}' uses unsupported stroke paint {:?}; stroke omitted.",
+                            path.id(),
+                            paint
+                        )
+                    );
+                }
+            }
 
-                attrs.push_str(
-                    &format!(r#" android:strokeLineJoin="{}""#, match stroke.linejoin() {
-                        usvg::LineJoin::Miter | usvg::LineJoin::MiterClip => "miter",
-                        usvg::LineJoin::Round => "round",
-                        usvg::LineJoin::Bevel => "bevel",
-                    })
-                );
+            // 无论 Paint 类型是否支持，都保留 Stroke 几何属性。
+            attrs.push_str(&format!(r#" android:strokeWidth="{}""#, fmt_num(stroke.width().get())));
 
+            attrs.push_str(
+                &format!(r#" android:strokeLineCap="{}""#, match stroke.linecap() {
+                    usvg::LineCap::Butt => "butt",
+                    usvg::LineCap::Round => "round",
+                    usvg::LineCap::Square => "square",
+                })
+            );
+
+            attrs.push_str(
+                &format!(r#" android:strokeLineJoin="{}""#, match stroke.linejoin() {
+                    usvg::LineJoin::Miter | usvg::LineJoin::MiterClip => "miter",
+                    usvg::LineJoin::Round => "round",
+                    usvg::LineJoin::Bevel => "bevel",
+                })
+            );
+
+            attrs.push_str(
+                &format!(r#" android:strokeMiterLimit="{}""#, fmt_num(stroke.miterlimit().get()))
+            );
+
+            if let Some(dash) = stroke.dasharray() {
                 attrs.push_str(
                     &format!(
-                        r#" android:strokeMiterLimit="{}""#,
-                        fmt_num(stroke.miterlimit().get())
+                        r#" android:strokeDashArray="{}""#,
+                        dash
+                            .iter()
+                            .map(|v| fmt_num(*v))
+                            .collect::<Vec<_>>()
+                            .join(",")
                     )
                 );
 
-                if let Some(dash) = stroke.dasharray() {
-                    attrs.push_str(
-                        &format!(
-                            r#" android:strokeDashArray="{}""#,
-                            dash
-                                .iter()
-                                .map(|v| fmt_num(*v))
-                                .collect::<Vec<_>>()
-                                .join(",")
-                        )
-                    );
-
-                    attrs.push_str(
-                        &format!(r#" android:strokeDashOffset="{}""#, fmt_num(stroke.dashoffset()))
-                    );
-                }
-            } else {
-                self.warnings.push(
-                    format!("Path '{}' uses gradient/pattern stroke; stroke omitted.", path.id())
+                attrs.push_str(
+                    &format!(r#" android:strokeDashOffset="{}""#, fmt_num(stroke.dashoffset()))
                 );
             }
         }
