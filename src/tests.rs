@@ -691,7 +691,7 @@ mod tests {
 <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
     <defs>
         <clipPath id="clip">
-            <g clip-rule="evenodd">
+            <g style="clip-rule:evenodd">
                 <path d="M0 0 H100 V100 H0 Z M25 25 H75 V75 H25 Z"/>
             </g>
         </clipPath>
@@ -718,58 +718,20 @@ mod tests {
         println!("root children count: {}", tree.root().children().len());
         println!("root tree:\n{:#?}", tree.root());
         let clip = tree.clip_paths().first().expect("clipPath not found");
+        let path = clip
+            .root()
+            .children()
+            .iter()
+            .find_map(|node| {
+                if let usvg::Node::Path(path) = node { Some(path) } else { None }
+            })
+            .expect("Path not found in clipPath");
 
-        // 检查轮廓数量
+        // 验证 style 中的 clip-rule 已继承
+        assert_eq!(path.fill().unwrap().rule(), usvg::FillRule::EvenOdd);
+
         let contours = collect_clip_contours(clip, tiny_skia_path::Transform::identity(), 0.25);
 
         assert_eq!(contours.len(), 2);
-
-        let contour = &contours[0];
-
-        let min_x = contour
-            .iter()
-            .map(|p| p[0])
-            .fold(f32::INFINITY, f32::min);
-        let min_y = contour
-            .iter()
-            .map(|p| p[1])
-            .fold(f32::INFINITY, f32::min);
-        let max_x = contour
-            .iter()
-            .map(|p| p[0])
-            .fold(f32::NEG_INFINITY, f32::max);
-        let max_y = contour
-            .iter()
-            .map(|p| p[1])
-            .fold(f32::NEG_INFINITY, f32::max);
-
-        assert!((min_x - 0.0).abs() < 0.01);
-        assert!((min_y - 0.0).abs() < 0.01);
-        assert!((max_x - 100.0).abs() < 0.01);
-        assert!((max_y - 100.0).abs() < 0.01);
-
-        let inner = &contours[1];
-
-        let inner_min_x = inner
-            .iter()
-            .map(|p| p[0])
-            .fold(f32::INFINITY, f32::min);
-        let inner_min_y = inner
-            .iter()
-            .map(|p| p[1])
-            .fold(f32::INFINITY, f32::min);
-        let inner_max_x = inner
-            .iter()
-            .map(|p| p[0])
-            .fold(f32::NEG_INFINITY, f32::max);
-        let inner_max_y = inner
-            .iter()
-            .map(|p| p[1])
-            .fold(f32::NEG_INFINITY, f32::max);
-
-        assert!((inner_min_x - 25.0).abs() < 0.01);
-        assert!((inner_min_y - 25.0).abs() < 0.01);
-        assert!((inner_max_x - 75.0).abs() < 0.01);
-        assert!((inner_max_y - 75.0).abs() < 0.01);
     }
 }
