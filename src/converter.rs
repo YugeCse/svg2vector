@@ -11,7 +11,11 @@ use crate::{
 pub(crate) fn convert(svg: &str) -> Result<Conversion> {
     let options = Options::default();
     let resolvers = usvg::Resolvers::default();
-    let tree = Tree::from_str(svg, &options, &resolvers)?;
+    let preprocessed_svg = crate::clip_path_preprocessor
+        ::preprocess(svg)
+        .map_err(Error::InvalidSvg)?;
+
+    let tree = Tree::from_str(&preprocessed_svg, &options, &resolvers)?;
     println!("{:#?}", tree);
 
     let size = tree.size();

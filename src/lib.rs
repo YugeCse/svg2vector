@@ -4,6 +4,7 @@ mod path_data;
 mod paint;
 mod clipper;
 mod tests;
+mod clip_path_preprocessor;
 
 pub use error::{ Error, Result };
 

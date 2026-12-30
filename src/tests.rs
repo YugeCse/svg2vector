@@ -686,38 +686,43 @@ mod tests {
 
     #[test]
     fn test_collect_clip_contours_with_nested_transforms() {
-        use usvg::{ Options, Tree };
-
         let svg =
             r#"
 <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
     <defs>
         <clipPath id="clip">
-            <rect
-                transform="translate(20, 15)"
-                x="0"
-                y="0"
-                width="30"
-                height="20"/>
+            <g clip-rule="evenodd">
+                <path d="M0 0 H100 V100 H0 Z M25 25 H75 V75 H25 Z"/>
+            </g>
         </clipPath>
     </defs>
+
     <g clip-path="url(#clip)">
         <rect width="100" height="100"/>
     </g>
 </svg>
     "#;
         println!("SVG input:\n{svg}");
-        let options = Options::default();
+        let preprocessed_svg = crate::clip_path_preprocessor
+            ::preprocess(svg)
+            .map_err(|e| e.to_string())
+            .unwrap();
+
+        println!("Preprocessed SVG:\n{}", preprocessed_svg);
+
+        let options = usvg::Options::default();
         let resolvers = usvg::Resolvers::default();
-        let tree = Tree::from_str(svg, &options, &resolvers).unwrap();
+
+        let tree = usvg::Tree::from_str(&preprocessed_svg, &options, &resolvers).unwrap();
         println!("clip_paths count: {}", tree.clip_paths().len());
         println!("root children count: {}", tree.root().children().len());
         println!("root tree:\n{:#?}", tree.root());
         let clip = tree.clip_paths().first().expect("clipPath not found");
 
+        // 检查轮廓数量
         let contours = collect_clip_contours(clip, tiny_skia_path::Transform::identity(), 0.25);
 
-        assert_eq!(contours.len(), 1);
+        assert_eq!(contours.len(), 2);
 
         let contour = &contours[0];
 
@@ -737,9 +742,34 @@ mod tests {
             .iter()
             .map(|p| p[1])
             .fold(f32::NEG_INFINITY, f32::max);
-        assert!((min_x - 20.0).abs() < 0.01);
-        assert!((min_y - 15.0).abs() < 0.01);
-        assert!((max_x - 50.0).abs() < 0.01);
-        assert!((max_y - 35.0).abs() < 0.01);
+
+        assert!((min_x - 0.0).abs() < 0.01);
+        assert!((min_y - 0.0).abs() < 0.01);
+        assert!((max_x - 100.0).abs() < 0.01);
+        assert!((max_y - 100.0).abs() < 0.01);
+
+        let inner = &contours[1];
+
+        let inner_min_x = inner
+            .iter()
+            .map(|p| p[0])
+            .fold(f32::INFINITY, f32::min);
+        let inner_min_y = inner
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::INFINITY, f32::min);
+        let inner_max_x = inner
+            .iter()
+            .map(|p| p[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        let inner_max_y = inner
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::NEG_INFINITY, f32::max);
+
+        assert!((inner_min_x - 25.0).abs() < 0.01);
+        assert!((inner_min_y - 25.0).abs() < 0.01);
+        assert!((inner_max_x - 75.0).abs() < 0.01);
+        assert!((inner_max_y - 75.0).abs() < 0.01);
     }
 }
